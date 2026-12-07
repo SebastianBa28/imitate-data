@@ -7,10 +7,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Imitation-learning data pipeline: record demonstrations with Meta Project Aria Gen2 glasses, turn each
 `.vrs` into 3D object-point and hand trajectories (AINA recipe, arXiv 2511.16661), then pack all
 recordings into a LeRobot dataset on the Hugging Face Hub. A second pipeline (`scene_*.py`) does the same for
-in-scene demos from fixed RGB-D cameras (two OAKs; earlier demos D435 + OAK, recorded with `packages/deploy/tools/record_cams.py` on
-branch `in-scene`), fused into a ChArUco-calibrated table frame. `packages/policy/il.py` and
-`packages/deploy/control.py` are empty placeholders (the deploy code lives on other branches). All working code is
-in `packages/data/`.
+in-scene demos from fixed RGB-D cameras (two OAKs; earlier demos D435 + OAK, recorded with `record_cams.py` from the
+robot-side code, old repo `imitate_aria` branch `in-scene`), fused into a ChArUco-calibrated table frame. All code is
+in `packages/data/`. Training lives in the separate repo `imitate-il`; robot deployment is still in the old
+`imitate_aria` repo (to be split out). The contract with both is the LeRobot dataset on the Hub and the recording
+folder format.
 
 ## Commands
 

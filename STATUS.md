@@ -8,7 +8,7 @@ Dated working notes on the in-scene pipeline (moved out of CLAUDE.md). Check dat
   with a collaborator); all processing is on `aina` (uv env), to be merged into `main`. The only contract between
   them is the recording folder format. `in-scene` already numbers OAKs by serial (`oak` = …AC0F00, `oak_1` = …9A2E00).
   IR dot projector on by default since `1397697` (`OAK_IR_MA = 800`, pushed 2026-11-30); worktree `../imitate_aria_in-scene`.
-- **Data (`raw_data/scene/`, gitignored except `calib.json` + check images):** `calib_screen_nov29` (calibration,
+- **Data (`raw_data/scene/`, gitignored, calibration files included; until 2026-12-07 the calib files were tracked in the old `imitate_aria` repo):** `calib_screen_nov29` (calibration,
   ChArUco 10x5 DICT_6X6 shown on a laptop screen, 25 mm squares by ruler, screen 3 mm above the table; its
   `calib.json` holds `T_world_cam` for both OAKs and a provisional `T_base_world`), `handeye_nov29_1` (tag seen by
   `oak_1` only) and `_2` (`oak` only), 18 poses each, unpacked (`scene_pack.py` needs `frames.csv`, hand-eye sessions

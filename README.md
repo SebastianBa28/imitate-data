@@ -1,4 +1,4 @@
-# imitate_aria
+# imitate-data
 
 Record demonstrations with **Meta Project Aria Gen2** glasses and post-process them into 3D
 object trajectories (AINA recipe: segment on the first frame, track points with CoTracker3,
@@ -13,7 +13,7 @@ lift them to 3D with FoundationStereo depth from the front SLAM cameras).
 ## Setup (once)
 
 ```bash
-git clone <this repo> && cd imitate_aria
+git clone <this repo> && cd imitate-data
 bash scripts/setup.sh
 ```
 
@@ -104,8 +104,8 @@ only, not policy inputs).
 ## In-scene demos (fixed RGB-D cameras)
 
 The same AINA processing for demos recorded with the fixed cameras at the robot (D435 front-left, OAK overhead),
-fused into one **table frame** with a ChArUco calibration. Recording uses `packages/deploy/tools/record_cams.py`
-(branch `in-scene`, pixi env); processing is here (uv env).
+fused into one **table frame** with a ChArUco calibration. Recording uses `record_cams.py` from the
+robot-side code (old repo `imitate_aria`, branch `in-scene`, pixi env); processing is here (uv env).
 
 **In the lab, every session:**
 
