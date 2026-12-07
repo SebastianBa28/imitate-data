@@ -1,0 +1,121 @@
+moved old dataset to ../imitate_aria/datasets/imitate-aria.bak_dec06
+=== Ziad_1_20261206_082459 00:56:25
+  reused earlier run
+  healthy, appended
+=== Ziad_2_20261206_082528 00:56:43
+  healthy, appended
+=== Ziad_3_20261206_082558 01:03:39
+  healthy, appended
+=== Ziad_4_20261206_082641 01:11:04
+  healthy, appended
+=== Ziad_5_20261206_082711 01:18:19
+  healthy, appended
+=== Ziad_6_20261206_082742 01:25:25
+  healthy, appended
+=== Ziad_7_20261206_082815 01:31:22
+  healthy, appended
+=== Ziad_8_20261206_083010 01:37:52
+  FLAGGED: box: no mask, output kept
+=== Ziad_9_20261206_083040 01:43:53
+  FLAGGED: box: no mask, output kept
+=== Ziad_10_20261206_083116 01:50:31
+  healthy, appended
+=== Ziad_11_20261206_083204 01:57:13
+  healthy, appended
+=== Ziad_12_20261206_083236 02:03:21
+  FLAGGED: cube strays 13/200, output kept
+=== Ziad_13_20261206_083307 02:10:50
+  healthy, appended
+=== Ziad_14_20261206_083344 02:18:01
+  healthy, appended
+=== Ziad_15_20261206_083417 02:25:45
+  healthy, appended
+=== Ziad_16_20261206_083455 02:33:04
+  healthy, appended
+=== Ziad_17_20261206_083526 02:40:46
+  healthy, appended
+=== Ziad_18_20261206_083555 02:46:59
+  healthy, appended
+=== Ziad_19_20261206_083626 02:53:47
+  healthy, appended
+=== Ziad_20_20261206_083657 03:01:32
+  reused earlier run
+  healthy, appended
+=== Ziad_21_20261206_083732 03:01:53
+  healthy, appended
+=== Ziad_22_20261206_083807 03:10:14
+  healthy, appended
+=== Ziad_23_20261206_083839 03:18:12
+  healthy, appended
+=== Ziad_24_20261206_083911 03:25:56
+  healthy, appended
+=== Ziad_25_20261206_083939 03:32:30
+  healthy, appended
+=== Ziad_26_20261206_084010 03:39:51
+  healthy, appended
+=== Ziad_27_20261206_084047 03:48:35
+  healthy, appended
+=== Ziad_28_20261206_084123 03:57:22
+  healthy, appended
+=== Ziad_29_20261206_084152 04:03:04
+  healthy, appended
+=== Ziad_30_20261206_084219 04:09:05
+  healthy, appended
+=== Ziad_31_20261206_084253 04:16:56
+  healthy, appended
+=== Ziad_32_20261206_084505 04:23:13
+  FLAGGED: cube strays 11/200, output kept
+=== Ziad_33_20261206_084537 04:29:45
+  healthy, appended
+=== Ziad_34_20261206_084620 04:36:25
+  FLAGGED: cube depth only 86.9% of visible, output kept
+=== Ziad_35_20261206_084648 04:42:45
+  healthy, appended
+=== Ziad_36_20261206_084720 04:50:32
+  FLAGGED: box: no mask, output kept
+=== Ziad_37_20261206_085343 04:58:26
+  FLAGGED: cube strays 12/200, output kept
+=== Ziad_38_20261206_085411 05:04:17
+  FLAGGED: cube strays 16/200, output kept
+=== Ziad_39_20261206_085500 05:09:36
+  healthy, appended
+=== Ziad_40_20261206_085544 05:15:55
+  reused earlier run
+  healthy, appended
+=== Ziad_41_20261206_085612 05:16:10
+  healthy, appended
+=== Ziad_42_20261206_085644 05:22:42
+  healthy, appended
+=== Ziad_43_20261206_085726 05:27:50
+  FLAGGED: cube strays 23/200, output kept
+=== Ziad_44_20261206_085759 05:34:20
+  healthy, appended
+=== Ziad_45_20261206_085827 05:40:37
+  healthy, appended
+=== Ziad_46_20261206_085929 05:47:35
+  healthy, appended
+=== Ziad_47_20261206_085959 05:53:39
+  FLAGGED: box: no mask, output kept
+=== Ziad_48_20261206_090027 05:58:38
+  healthy, appended
+=== Ziad_49_20261206_090053 06:04:06
+  healthy, appended
+=== Ziad_50_20261206_090122 06:10:32
+  healthy, appended
+=== Ziad_51_20261206_090150 06:16:35
+  healthy, appended
+=== Ziad_52_20261206_090218 06:21:49
+  healthy, appended
+=== Ziad_53_20261206_090244 06:27:37
+  healthy, appended
+=== Ziad_54_20261206_090314 06:34:05
+  healthy, appended
+=== Ziad_55_20261206_090341 06:40:21
+  healthy, appended
+=== Ziad_56_20261206_090441 06:45:59
+  FLAGGED: cube depth only 45.6% of visible; box depth only 59.3% of visible, output kept
+=== Ziad_57_20261206_090519 06:54:08
+  healthy, appended
+=== Ziad_58_20261206_090546 06:59:36
+  healthy, appended
+=== done 07:04:59: 47 appended, 0 failed

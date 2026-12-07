@@ -1,4 +1,4 @@
-"""Step 3 of AINA: sample points in the frame-0 masks and track them with CoTracker3."""
+"""Step 3 of AINA: sample points on a grid in the frame-0 masks and track them with CoTracker3."""
 import functools
 
 import cv2
@@ -26,9 +26,41 @@ def _track_online(model, small, q_xy, device):
     return tracks[0, :T].cpu().numpy(), vis[0, :T].cpu().numpy()
 
 
+def grid_sample(mask, n, rng):
+    """Up to n pixels (ys, xs) on a regular lattice inside a boolean mask, spread evenly over it.
+    The spacing d is the largest that still puts >= n lattice points (cell centres) in the mask, found by bisection
+    starting from sqrt(area / n); the few surplus points are dropped at random. A mask too thin for a lattice with
+    n points falls back to all its pixels, a random n of them if it has more."""
+    h, w = mask.shape
+    area = int(mask.sum())
+    if area <= n:
+        ys, xs = np.nonzero(mask)
+        return ys, xs
+
+    def lattice(d):
+        gy = np.minimum((np.arange(d / 2, h, d)).astype(int), h - 1)
+        gx = np.minimum((np.arange(d / 2, w, d)).astype(int), w - 1)
+        yy, xx = np.meshgrid(gy, gx, indexing="ij")
+        keep = mask[yy, xx]
+        return yy[keep], xx[keep]
+
+    lo, hi = 1.0, 2.0 * np.sqrt(area / n)   # lattice(lo) holds every pixel; hi starts well above the ideal spacing
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        if len(lattice(mid)[0]) >= n:
+            lo = mid
+        else:
+            hi = mid
+    ys, xs = lattice(lo)
+    if len(ys) < n:                         # bisection lost monotonicity on an odd shape: no lattice fits
+        ys, xs = np.nonzero(mask)
+    sel = np.sort(rng.choice(len(ys), size=n, replace=False))
+    return ys[sel], xs[sel]
+
+
 def track_points(frames, masks0, n_points, device, max_side=512, tracker='online'):
     """Sample points inside each mask (masks0 are on frames[0]) and track them all with CoTracker3 from frame 0.
-    Object k gets n_points[k] points, sampled from its mask downscaled to the tracking resolution.
+    Object k gets n_points[k] points on an even lattice over its mask (grid_sample), at the tracking resolution.
 
     tracker="online": CoTracker3 online, sliding 16-frame windows, so GPU memory does not grow with clip length.
     tracker="offline": CoTracker3 offline, the whole clip in one call (more robust to occlusions, but memory
@@ -44,14 +76,13 @@ def track_points(frames, masks0, n_points, device, max_side=512, tracker='online
     pts, obj_id = [], []
     for k, (m, n_k) in enumerate(zip(masks0, n_points)):
         ms = cv2.resize(m.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST) > 0
-        ys, xs = np.nonzero(ms)
-        if len(xs) == 0:
+        if not ms.any():
             print(f"  object {k}: empty mask, no points")
             continue
-        sel = rng.choice(len(xs), size=min(int(n_k), len(xs)), replace=False)
-        print(f"  object {k}: {m.sum()} mask px -> {len(sel)} points")
-        pts += [[0, xs[i], ys[i]] for i in sel]  # (query frame, x, y)
-        obj_id += [k] * len(sel)
+        ys, xs = grid_sample(ms, int(n_k), rng)
+        print(f"  object {k}: {m.sum()} mask px -> {len(xs)} points (grid)")
+        pts += [[0, x, y] for x, y in zip(xs, ys)]  # (query frame, x, y)
+        obj_id += [k] * len(xs)
     if not pts:
         raise SystemExit("all segmentation masks are empty; nothing to track")
     q = torch.tensor(pts, dtype=torch.float32)

@@ -4,7 +4,7 @@ Post-process an Aria Gen2 .vrs recording.
 
 Official AINA recipe (arXiv 2511.16661):
   1. Segment ONCE, on the first sampled frame only: Grounding DINO box -> SAM 2 mask per object
-  2. Sample a fixed number of points inside each mask (N_POINTS, one count per prompt)
+  2. Sample a fixed number of points on an even grid inside each mask (N_POINTS, one count per prompt)
   3. CoTracker3 (--tracker online by default, or offline) follows all points through the whole clip
      (forward from the first frame), with per-point visibility
      (so you can see when an object is hidden in the hand). No re-detection, no re-segmentation.
