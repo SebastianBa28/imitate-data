@@ -13,7 +13,8 @@ because LeRobot's statistics cannot handle NaN):
                                            index knuckle, pinky knuckle (Aria landmarks 0-4, 5, 8, 17)
     observation.state_valid         (1,)   1 = right hand tracked with a pose this frame
     observation.object_points       (N,3)  tracked object points, N = sum of n_points (post_process N_POINTS)
-    observation.object_points_valid (N,)   1 = point visible with a 3D position
+    observation.object_points_valid (N,)   1 = point visible with a 3D position (--complete: cube slots 1 from the
+                                           cube's first fit on)
     action                          (24,)  the same right-hand joints at the NEXT frame (last frame repeats)
     action_valid                    (1,)   observation.state_valid of that next frame
 
@@ -33,8 +34,11 @@ Frame (log.py flags; the npz files are never changed, the transforms are applied
 Re-calibrating or re-aligning therefore only means rebuilding the dataset.
 --trim cuts each episode after the right hand last was in the workspace (trim_end: within TRIM["radius_m"] of the
 objects' start centroid in xy and not below the table): the walk to the PC that stops the recording is not a skill.
-meta/settings.json records frame and trim (plus the table calib for aligned datasets); an episode written with other
-settings is refused. Datasets from before it count as {"frame": "native", "trim": null}.
+--complete puts the completed cube points (<stem>_complete.npz, complete.py) into the cube's slots instead of the tracked
+ones: all 6 faces, slot i always the same spot on the cube (cube_template), valid from the first fit on (the npz
+"state" tells frozen / moving / held; not a feature). Objects not in aina/config.py CUBES keep their tracked points.
+meta/settings.json records frame, trim and complete (plus the table calib for aligned datasets); an episode written
+with other settings is refused. Datasets from before it count as {"frame": "native", "trim": null, "complete": null}.
 """
 import glob
 import json
@@ -43,6 +47,7 @@ import os
 import cv2
 import numpy as np
 
+from aina.config import CUBES
 from aina.geometry import transform
 from aina.scene_io import load_calib
 
@@ -207,9 +212,34 @@ def trim_end(d, p=TRIM):
     return int(idx[-1]) + 1 if len(idx) else len(W)
 
 
-def episode_arrays(d, names_ds, n_points, T=None):
+def find_complete(npz_path):
+    """The episode's <stem>_complete.npz (complete.py), loaded; EpisodeError if missing."""
+    path = npz_path[: -len("_aina.npz")] + "_complete.npz"
+    if not os.path.isfile(path):
+        raise EpisodeError(f"{npz_path}: no {os.path.basename(path)} (run complete.py on it first)")
+    return np.load(path)
+
+
+def place_completed(pts, filled, comp, names_ds, n_points, T=None):
+    """Overwrite the slots of each completed object (comp: a <stem>_complete.npz) with its completed points."""
+    offsets = np.r_[0, np.cumsum(n_points)]
+    for j, name in enumerate(str(x) for x in comp["object_names"]):
+        if name not in names_ds:
+            continue
+        k = names_ds.index(name)
+        Q = comp["points_world"][:, comp["obj_id"] == j].astype(np.float64)
+        if Q.shape[1] != n_points[k]:
+            raise EpisodeError(f"'{name}' was completed with {Q.shape[1]} points, the dataset has {n_points[k]} slots")
+        if T is not None:
+            Q = transform(T, Q.reshape(-1, 3)).reshape(Q.shape)
+        pts[:, offsets[k]:offsets[k + 1]] = Q
+        filled[offsets[k]:offsets[k + 1]] = True
+    return pts, filled
+
+
+def episode_arrays(d, names_ds, n_points, T=None, comp=None):
     """Per-frame arrays for one episode, NaN-free, in world coordinates (or moved by T (4,4) first), points in the
-    dataset's slots."""
+    dataset's slots (comp: a <stem>_complete.npz whose completed points replace the tracked ones of those objects)."""
     joints = d["hand_landmarks_world"][:, RIGHT, list(HAND_JOINTS.values())].astype(np.float64)  # (T,8,3), NaN without a pose
     points_world = d["points_world"].astype(np.float64)
     if T is not None:
@@ -220,6 +250,8 @@ def episode_arrays(d, names_ds, n_points, T=None):
     tips = np.where(tips_valid[:, None, None], joints, 0.0).reshape(len(joints), -1).astype(np.float32)
     names_ep = [str(x) for x in d["object_names"]]
     pts, filled = place_points(points_world.astype(np.float32), d["obj_id"], names_ep, names_ds, n_points)
+    if comp is not None:
+        pts, filled = place_completed(pts, filled, comp, names_ds, n_points, T)
     pts_valid = np.isfinite(pts).all(2) & filled                                # (T,N)
     nxt = np.r_[np.arange(1, len(tips)), len(tips) - 1]                         # t+1, last frame repeats
     return dict(
@@ -255,10 +287,11 @@ class EpisodeWriter:
     """
 
     def __init__(self, root=DEFAULT_ROOT, repo_id=DEFAULT_REPO_ID, task=None, align=False, robot_frame=False,
-                 trim=False, scene_cam=None):
+                 trim=False, scene_cam=None, complete=False):
         self.root, self.repo_id, self.task, self.scene_cam = root, repo_id, task, scene_cam
         self.mode = "robot" if robot_frame else ("aligned" if align else "native")
-        self.want = {"frame": self.mode, "trim": dict(TRIM) if trim else None}
+        self.want = {"frame": self.mode, "trim": dict(TRIM) if trim else None,
+                     "complete": dict(CUBES) if complete else None}
         self.ds = None
         self.meta_dir = os.path.join(root, "meta")
         self.sources = self._read_json("sources.json", [])
@@ -267,13 +300,13 @@ class EpisodeWriter:
             raise EpisodeError(f"{root} has no meta/objects.json; rebuild it with log.py --overwrite")
         if self.objects is not None and "n_points" not in self.objects:
             raise EpisodeError(f"{root} was built with the old point layout; rebuild it with log.py --overwrite")
-        legacy = {"frame": "native", "trim": None}
+        legacy = {"frame": "native", "trim": None, "complete": None}
         self.settings = self._read_json("settings.json", legacy if self.objects is not None else None)
         if self.settings is not None:
             have = {k: self.settings.get(k) for k in self.want}
             if have != self.want:
                 raise EpisodeError(f"{root} was written with {have}, these episodes would be {self.want}: use the same "
-                                   "flags (--align / --robot-frame / --trim) or another --repo-id/--root")
+                                   "flags (--align / --robot-frame / --trim / --complete) or another --repo-id/--root")
 
     def _read_json(self, name, default):
         path = os.path.join(self.meta_dir, name)
@@ -393,7 +426,14 @@ class EpisodeWriter:
         n = trim_end(d, self.want["trim"]) if self.want["trim"] else T
         if n < 2:
             raise EpisodeError(f"{npz_path}: only {n} frames left after trimming")
-        a = {k: v[:n] for k, v in episode_arrays(d, names, self.objects["n_points"], T_frame).items()}
+        comp = None
+        if self.want["complete"]:
+            comp = find_complete(npz_path)
+            edges = {str(x): float(e) for x, e in zip(comp["object_names"], comp["edge_m"])}
+            if any(abs(edges[k] - e) > 1e-9 for k, e in self.want["complete"].items() if k in edges):
+                raise EpisodeError(f"{npz_path}: completed with cube sizes {edges}, the dataset uses "
+                                   f"{self.want['complete']} (aina/config.py CUBES changed: re-run complete.py)")
+        a = {k: v[:n] for k, v in episode_arrays(d, names, self.objects["n_points"], T_frame, comp).items()}
         a["action"][-1], a["action_valid"][-1] = a["state"][-1], a["state_valid"][-1]   # last frame repeats
         videos = {feat: read_video(path) for feat, path in vids.items()}
         if fitted:

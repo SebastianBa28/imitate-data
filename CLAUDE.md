@@ -37,6 +37,9 @@ uv run python packages/data/scene_calib_view.py raw_data/scene/calib_nov30 [--pl
 uv run python packages/data/scene_handeye.py raw_data/scene/handeye_nov30* [--tag-mm 80] [--dry-run]  # -> world_base_calib.json (T_base_world)
 uv run python packages/data/scene_process.py raw_data/scene/rubiks_insc_nov30 [--stop 60] [--calib none --cams oak] [--append-to]
 uv run python packages/data/log.py --overwrite --input output/scene --repo-id SebastianBa28/imitate-aria-scene
+# cube completion (all 6 faces; run automatically by post_process/scene_process), then use it in a dataset:
+uv run python packages/data/complete.py output/wild/* output/scene/* [--set move_m=0.02]
+uv run python packages/data/log.py --overwrite --input output/scene --complete ...
 # Aria -> in-scene reference demo's table frame (AINA domain alignment), then a separate aligned dataset:
 uv run python packages/data/align.py output/wild/* output/rubiks_nov30* [--ref output/scene/<demo>] [--rotation pointing|kabsch2d|aina]
 uv run python packages/data/log.py --overwrite --input output/wild output/scene --robot-frame --trim   # (or --align: table frame)
@@ -105,6 +108,19 @@ pointing direction (wrist → middle knuckle, xy), which agrees with a yaw-only 
 (cube → box) is only a check: layouts differ between demos. WiLoR comes from git; its pinned requirements are replaced via
 `[[tool.uv.dependency-metadata]]` in pyproject (they would downgrade torch). Its MANO pickle is rewritten once
 without chumpy.
+
+**Cube completion (`complete.py`, core `aina/complete.py`):** only 2–3 cube faces are seen, so `CubeTracker` fits a
+cube of known edge (`CUBES` in `aina/config.py`) and outputs `n_points[k]` template points over all 6 faces (fixed order
+= slot order). First fit over the first `init_s`: upright (4 DOF: centre + yaw, z up), robust box-SDF least squares
+from several starts, rejecting fits with points on faces turned away from the viewer; off-surface points dropped
+(`member`). Then each tracked point has fixed cube-frame coordinates and a RANSAC Kabsch gives a candidate pose per
+frame; state FROZEN (held until a candidate is > `move_m` away for `move_s`), MOVING, CARRIED (too few inliers, moved
+with the hand holding it), HELD (too few inliers, no hand), back to FROZEN after `still_s` still and released. Hand =
+right `T_world_wrist` + fingertips from the npz (robot hand at deploy time): gates small unfreezes (`near_m`,
+`grasp_s`, `relocate_m`), and the grip offset (taken only while the points confirm the cube is at rest) carries it.
+Tuned on the 54 Hub episodes (dataset points, 10 fps): 53 end within 10 mm of the observed points. Causal on purpose: the same class runs at deploy time (deployment code lives elsewhere).
+Writes `<stem>_complete.npz` (+ `.png` check) next to the npz (never changed); Aria trackers reset on a
+`session_idx` change. `log.py --complete` swaps the cube slots for these points (`settings.json` "complete").
 
 **Conventions that span files:**
 - Missing data is **NaN** in the npz (never zero/filled). `dataset_io.py` converts NaN → 0 plus a `*_valid`

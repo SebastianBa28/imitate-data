@@ -37,6 +37,7 @@ Output, in --out-dir/<demo>/ (default output/scene/<demo>/), NaN = missing:
   <demo>_<cam>_rgb.mp4 / _overlay.mp4 / _depth.mp4   per camera, frame t = row t (overlay: tracked points of that
                      camera + the fused hands reprojected; depth: raw sensor depth, turbo, red = near)
   <demo>_<cam>_seg.jpg   first frame with the boxes and masks
+  <demo>_complete.npz / .png   the cube completed to points on all 6 faces (complete.py; schema there)
 """
 import argparse
 import json
@@ -57,6 +58,7 @@ from aina.overlay import draw_overlay
 from aina.scene_io import SceneRecording, calib_file, find_calib, load_calib
 from aina.segment import boxes_grounding_dino, draw_segmentation, masks_sam2
 from aina.track import track_points
+from complete import complete_folder
 from dataset_io import EpisodeError, EpisodeWriter
 
 DEFAULT_ROOT = os.path.join("datasets", "imitate-aria-scene")
@@ -378,6 +380,7 @@ def main():
         **extra,
     )
     print(f"  wrote {npz_path} ({os.path.getsize(npz_path) / 1e6:.1f} MB)")
+    complete_folder(out_dir)   # the cube completed to all 6 faces: <demo>_complete.npz / .png
 
     # summary
     stats = {"recording": stem, "frames": T, "cameras": cam_ids, "objects": {}, "hands": {}}
