@@ -1,0 +1,10 @@
+{
+  "name": "rubiks_insc",
+  "note": "",
+  "started": "2026-12-08T23:47:22",
+  "cameras": [
+    "oak_1"
+  ],
+  "pairing": "nearest t_capture_s (frames.csv); not hardware-synced",
+  "calib": "../calib/cams_dec08_1"
+}
