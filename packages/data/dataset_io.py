@@ -34,9 +34,10 @@ Frame (log.py flags; the npz files are never changed, the transforms are applied
 Re-calibrating or re-aligning therefore only means rebuilding the dataset.
 --trim cuts each episode after the right hand last was in the workspace (trim_end: within TRIM["radius_m"] of the
 objects' start centroid in xy and not below the table): the walk to the PC that stops the recording is not a skill.
---complete puts the completed cube points (<stem>_complete.npz, complete.py) into the cube's slots instead of the tracked
-ones: all 6 faces, slot i always the same spot on the cube (cube_template), valid from the first fit on (the npz
-"state" tells frozen / moving / held; not a feature). Objects not in aina/config.py CUBES keep their tracked points.
+--complete puts the completed points (<stem>_complete.npz, complete.py) into the slots of the cube and the tray instead
+of the tracked ones: the whole surface (cube: 6 faces; tray: walls, rim, floor), slot i always the same spot on the
+object (Shape.template), valid from the first fit on (the npz "state" tells frozen / moving / held; not a feature).
+Objects not in aina/config.py SHAPES keep their tracked points.
 meta/settings.json records frame, trim and complete (plus the table calib for aligned datasets); an episode written
 with other settings is refused. Datasets from before it count as {"frame": "native", "trim": null, "complete": null}.
 """
@@ -47,7 +48,7 @@ import os
 import cv2
 import numpy as np
 
-from aina.config import CUBES
+from aina.config import SHAPES
 from aina.geometry import transform
 from aina.scene_io import load_calib
 
@@ -291,7 +292,7 @@ class EpisodeWriter:
         self.root, self.repo_id, self.task, self.scene_cam = root, repo_id, task, scene_cam
         self.mode = "robot" if robot_frame else ("aligned" if align else "native")
         self.want = {"frame": self.mode, "trim": dict(TRIM) if trim else None,
-                     "complete": dict(CUBES) if complete else None}
+                     "complete": json.loads(json.dumps(SHAPES)) if complete else None}
         self.ds = None
         self.meta_dir = os.path.join(root, "meta")
         self.sources = self._read_json("sources.json", [])
@@ -429,10 +430,10 @@ class EpisodeWriter:
         comp = None
         if self.want["complete"]:
             comp = find_complete(npz_path)
-            edges = {str(x): float(e) for x, e in zip(comp["object_names"], comp["edge_m"])}
-            if any(abs(edges[k] - e) > 1e-9 for k, e in self.want["complete"].items() if k in edges):
-                raise EpisodeError(f"{npz_path}: completed with cube sizes {edges}, the dataset uses "
-                                   f"{self.want['complete']} (aina/config.py CUBES changed: re-run complete.py)")
+            shapes = json.loads(str(comp["shapes"])) if "shapes" in comp else {}
+            if any(shapes.get(str(k)) != self.want["complete"].get(str(k)) for k in comp["object_names"]):
+                raise EpisodeError(f"{npz_path}: completed with shapes {shapes}, the dataset uses "
+                                   f"{self.want['complete']} (aina/config.py SHAPES changed: re-run complete.py)")
         a = {k: v[:n] for k, v in episode_arrays(d, names, self.objects["n_points"], T_frame, comp).items()}
         a["action"][-1], a["action_valid"][-1] = a["state"][-1], a["state_valid"][-1]   # last frame repeats
         videos = {feat: read_video(path) for feat, path in vids.items()}

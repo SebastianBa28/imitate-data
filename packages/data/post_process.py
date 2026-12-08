@@ -35,7 +35,7 @@ Output, in --out-dir/<vrs stem>/ (default output/<vrs stem>/), raw and complete 
                        (--no-depth-video to skip): turbo colour map shaded by surface normals, red = near (DEPTH_VIS_RANGE[0]), blue = far
                        (DEPTH_VIS_RANGE[1]), black = no depth / no SLAM pair
   <vrs stem>_seg.jpg   frame 0 (frame resolution) with the Grounding DINO boxes + SAM 2 masks drawn on
-  <vrs stem>_complete.npz / .png   the cube completed to points on all 6 faces (complete.py, run at the end; schema there)
+  <vrs stem>_complete.npz / .png   cube and tray completed to points on their whole surface (complete.py, run at the end)
 
     python post_process.py --vrs ../../raw_data/rubiks1_20261123_231401.vrs
     python post_process.py --vrs ... --stop 60        # quick test on the first frames
@@ -677,7 +677,7 @@ def main():
     save_outputs(out_dir, stem, args, frames, rgb_ts,
                  T_world_device, session_idx, boxes, masks0, tracks, vis, obj_id, points_world, depth,
                  hand_lm_device, hand_uv, depth_color)
-    print("step 5: cube completion (complete.py)")
+    print("step 5: cube and tray completion (complete.py)")
     complete_folder(out_dir)
 
     # Sanity summary. "jitter" = how much each point moves in world during the first second that

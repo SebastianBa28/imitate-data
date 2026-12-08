@@ -37,7 +37,7 @@ uv run python packages/data/scene_calib_view.py raw_data/scene/calib_nov30 [--pl
 uv run python packages/data/scene_handeye.py raw_data/scene/handeye_nov30* [--tag-mm 80] [--dry-run]  # -> world_base_calib.json (T_base_world)
 uv run python packages/data/scene_process.py raw_data/scene/rubiks_insc_nov30 [--stop 60] [--calib none --cams oak] [--append-to]
 uv run python packages/data/log.py --overwrite --input output/scene --repo-id SebastianBa28/imitate-aria-scene
-# cube completion (all 6 faces; run automatically by post_process/scene_process), then use it in a dataset:
+# cube + tray completion (whole surface; run automatically by post_process/scene_process), then use it in a dataset:
 uv run python packages/data/complete.py output/wild/* output/scene/* [--set move_m=0.02]
 uv run python packages/data/log.py --overwrite --input output/scene --complete ...
 # Aria -> in-scene reference demo's table frame (AINA domain alignment), then a separate aligned dataset:
@@ -109,18 +109,21 @@ pointing direction (wrist → middle knuckle, xy), which agrees with a yaw-only 
 `[[tool.uv.dependency-metadata]]` in pyproject (they would downgrade torch). Its MANO pickle is rewritten once
 without chumpy.
 
-**Cube completion (`complete.py`, core `aina/complete.py`):** only 2–3 cube faces are seen, so `CubeTracker` fits a
-cube of known edge (`CUBES` in `aina/config.py`) and outputs `n_points[k]` template points over all 6 faces (fixed order
-= slot order). First fit over the first `init_s`: upright (4 DOF: centre + yaw, z up), robust box-SDF least squares
+**Cube and tray completion (`complete.py`, core `aina/complete.py`):** only 2–3 cube faces are seen, so `CubeTracker`
+fits a `Shape` of known size (`SHAPES` in `aina/config.py`: the cube, solid; the tray, an open box with 4 mm walls and
+`carry=False`) and outputs `n_points[k]` template points over its whole surface (fixed order = slot order; tray: outer
+and inner walls, rim, floor; `canonical_yaw` keeps the slots on the same side despite the 90°/180° symmetry). First fit over the first `init_s`: upright (4 DOF: centre + yaw, z up), robust box-SDF least squares
 from several starts, rejecting fits with points on faces turned away from the viewer; off-surface points dropped
 (`member`). Then each tracked point has fixed cube-frame coordinates and a RANSAC Kabsch gives a candidate pose per
 frame; state FROZEN (held until a candidate is > `move_m` away for `move_s`), MOVING, CARRIED (too few inliers, moved
 with the hand holding it), HELD (too few inliers, no hand), back to FROZEN after `still_s` still and released. Hand =
 right `T_world_wrist` + fingertips from the npz (robot hand at deploy time): gates small unfreezes (`near_m`,
-`grasp_s`, `relocate_m`), and the grip offset (taken only while the points confirm the cube is at rest) carries it.
+`grasp_s`; with the hand gone only a majority fit moves it), and the grip offset (taken only while the points confirm
+the cube is at rest) carries it; the carry ends when most of the cube is visible again elsewhere. Point fits correct
+the expected pose at most `max_fix_m_s` / `max_fix_deg_s` (no jumps).
 Tuned on the 54 Hub episodes (dataset points, 10 fps): 53 end within 10 mm of the observed points. Causal on purpose: the same class runs at deploy time (deployment code lives elsewhere).
 Writes `<stem>_complete.npz` (+ `.png` check) next to the npz (never changed); Aria trackers reset on a
-`session_idx` change. `log.py --complete` swaps the cube slots for these points (`settings.json` "complete").
+`session_idx` change. `log.py --complete` swaps the cube and tray slots for these points (`settings.json` "complete").
 
 **Conventions that span files:**
 - Missing data is **NaN** in the npz (never zero/filled). `dataset_io.py` converts NaN → 0 plus a `*_valid`

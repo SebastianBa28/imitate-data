@@ -67,13 +67,13 @@ still, and writes its files to `output/<recording>/` (change the base folder wit
   turbo colours (red = near, blue = far) shaded by surface orientation so edges show, black = no depth (`--no-depth-video` to skip).
 - `<recording>_seg.jpg`: the first frame with the Grounding DINO boxes and SAM 2 masks drawn on.
   Check this first: points are only sampled inside these masks, so a bad mask means bad tracking.
-- `<recording>_complete.npz` / `.png`: the cube completed to points on all 6 faces (see below).
+- `<recording>_complete.npz` / `.png`: the cube and the tray completed to points on their whole surface (see below).
 
-### Cube completion
+### Cube and tray completion
 
 The cameras only see 2–3 faces of the cube, so the tracked points cover only those. `complete.py` (run automatically
 at the end of `post_process.py` and `scene_process.py`; by hand: `uv run python packages/data/complete.py output/<recording> ...`)
-fits a cube of known size (`CUBES` in `packages/data/aina/config.py`: Rubik's cube 57 mm) and gives a fixed set of
+fits a cube of known size (`SHAPES` in `packages/data/aina/config.py`: Rubik's cube 57 mm) and gives a fixed set of
 points spread over all 6 faces, as many as the cube has slots (`N_POINTS`):
 
 1. **First fit** (first 0.2 s): the cube is assumed to stand upright and still, so its pose is centre + yaw. The
@@ -86,16 +86,28 @@ points spread over all 6 faces, as many as the cube has slots (`N_POINTS`):
    **carried** with the right hand when the hand holds it, otherwise the last pose is kept. Poses that would put the
    cube into the table are rejected. After 0.5 s without moving (e.g. in the box, hand gone), it freezes again.
 4. **Hand** (the right hand from the npz: wrist pose + fingertips): a fingertip within 12 cm of the cube centre means
-   the hand is at the cube. Small point motions (< 5 cm) only unfreeze the cube with the hand at it (or within the
-   last second), so points creeping while the hand is elsewhere do nothing. The grip (hand → cube offset) is taken
-   while the hand is on the resting cube; when the points leave the resting spot and the hand moved off with that
-   grip, the cube is carried even if its tracks smear over the hand. At deploy time the robot hand takes this role.
+   the hand is at the cube. A resting cube only unfreezes once most of its points have left the resting spot, and
+   then with the hand at it (or within the last second), or when most seen points agree on the new pose: a few
+   tracks smeared onto a passing hand never move it. The grip (hand → cube offset) is taken while the hand is on
+   the resting cube, or on a moving one the points see; the cube is then carried even if its tracks smear over the
+   hand. The carry ends when most of the cube is visible again and none of it is in the hand (it was set down).
+   At deploy time the robot hand takes this role.
+5. **No jumps:** a point fit moves the cube away from where it is expected (resting, or in the hand) at most
+   0.3 m/s and 90°/s (`max_fix_m_s`, `max_fix_deg_s`), so noisy fits and late corrections become short glides.
 
 Each frame only uses past frames, so `aina/complete.py` (`CubeTracker`) can run live on the robot unchanged. Check
 `<recording>_complete.png`: the cube centre over time (background: blue frozen, orange moving, green carried, red
 held), points seen / agreeing and the fingertip distance, and the observed vs completed points at a few frames. Settings are in `COMPLETE` (`aina/config.py`), or try others with
-`complete.py --set move_m=0.02`. `log.py --complete` puts the completed points into the cube's dataset slots
-(slot *i* is always the same spot on the cube; valid from the first fit on).
+`complete.py --set move_m=0.02`. `log.py --complete` puts the completed points into the cube's and the tray's dataset
+slots (slot *i* is always the same spot on the object; valid from the first fit on).
+
+**The tray** (`cardboard box`, 29.6 x 19.5 x 7.5 cm, walls and floor 4 mm, in `SHAPES`) is completed the same way, as
+an open box without a lid: its 300 points cover the outer walls, the rim, the inner walls and the floor (not the
+underside). The first fit uses the distance to that thin shell, and the visibility check uses the nearest modelled
+surface (the walls are thinner than the depth noise). It is never carried by the hand (`carry=False`), so it only
+moves when its own points say so. Both shapes look the same after a quarter (cube) or half turn (tray): the fitted
+yaw is put into a fixed range, so the slots never swap sides during the first fit, and each slot is on the same side
+of the object in every episode.
 
 The first run downloads more models: SAM 2.1-L (`sam2.1_l.pt`, into the folder you run from),
 Grounding DINO (Hugging Face cache) and CoTracker3 (torch hub cache).

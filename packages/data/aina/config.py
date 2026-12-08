@@ -3,9 +3,14 @@ PROMPTS = ["rubiks cube", "cardboard box"]  # objects to track (Grounding DINO t
 N_POINTS = [200, 300]                # points sampled per object, same order as PROMPTS
 LIFT_RADIUS = 7              # px window (2r+1)^2 around a tracked point to read its depth
 
-# Objects completed to a full cube by complete.py (aina/complete.py): prompt -> edge length (m). The dataset can then
-# use the completed points (log.py --complete): n_points[k] points spread evenly over all 6 faces, posed by a fit.
-CUBES = {"rubiks cube": 0.057}
+# Objects completed by complete.py (aina/complete.py): prompt -> outer size (x, y, z) in m with z up, wall = wall and
+# floor thickness of an open box without a lid (None: a solid box), carry = the hand may pick it up and carry it. The
+# dataset can then use the completed points (log.py --complete): n_points[k] points spread evenly over the whole
+# surface, posed by a fit.
+SHAPES = {
+    "rubiks cube": dict(size=(0.057, 0.057, 0.057), wall=None, carry=True),
+    "cardboard box": dict(size=(0.296, 0.195, 0.075), wall=0.004, carry=False),   # the tray, measured
+}
 COMPLETE = dict(            # CubeTracker settings (times in seconds, converted with the clip's fps)
     init_s=0.2,             # the cube is assumed upright and still this long from the first frame: pose fitted then
     min_init_points=10,     # observed points needed for the first fit
@@ -21,7 +26,8 @@ COMPLETE = dict(            # CubeTracker settings (times in seconds, converted 
     still_m=0.01,           # moving cube freezes again after it stays within this of one pose (or is unseen) ...
     still_s=0.5,            # ... for this long
     near_m=0.12,            # the hand is at the cube when a fingertip is this close to its centre (gates unfreezing, grasp)
-    relocate_m=0.05,        # ... except for a point fit this far away: the cube was carried unseen and is visible again
     grasp_s=1.0,            # a frozen cube counts as in the hand this long after a fingertip was last near it
     below_table_m=0.02,     # poses with a corner lower than this under the first fit's table height are rejected
-)
+    max_fix_m_s=0.3,        # a point fit moves the pose away from the expected one (still, or with the hand) at most
+    max_fix_deg_s=90,       # ... this fast: noisy fits from a few points no longer make it jump or spin (Ziad
+)                           # 1-6: 110 -> 8 jumps > 3 cm / 15 deg per frame, none > 8 cm, end error ~5 mm everywhere

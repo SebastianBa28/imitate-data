@@ -11,7 +11,7 @@ The episode format is described in dataset_io.py.
     uv run python packages/data/log.py --overwrite --input output/wild output/scene --robot-frame --trim
 (Aria folders first: the first episode sets the videos; in-scene episodes then use one camera, --scene-cam.)
 (--align: the reference demo's table frame instead of the robot base; see dataset_io.py for all three frames.)
-    # the cube as completed points on all 6 faces (complete.py first; post_process / scene_process run it already):
+    # cube and tray as completed points on their whole surface (complete.py first; post_process / scene_process run it):
     uv run python packages/data/log.py --overwrite --input output/scene --complete
 
 A recording already in the dataset (meta/sources.json) is skipped, so --append is safe to repeat.
@@ -49,8 +49,8 @@ def main():
     ap.add_argument("--trim", action="store_true",
                     help="cut each episode after the right hand last was in the workspace (dataset_io.trim_end)")
     ap.add_argument("--complete", action="store_true",
-                    help="cube slots get the completed points of <stem>_complete.npz (complete.py: all 6 faces) instead "
-                         "of the tracked ones")
+                    help="cube and tray slots get the completed points of <stem>_complete.npz (complete.py: whole "
+                         "surface) instead of the tracked ones")
     ap.add_argument("--push", action="store_true", help="upload to the Hugging Face Hub at the end")
     ap.add_argument("--public", action="store_true", help="make the Hub dataset public (default: private)")
     args = ap.parse_args()

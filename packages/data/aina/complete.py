@@ -1,5 +1,9 @@
 """Complete a partly seen cube: fit a cube of known size to its tracked points and give points on all 6 faces.
 
+The same works for any upright Shape (config SHAPES): the tray is an open box without a lid (thin walls and floor),
+completed to points on its outer walls, rim, inner walls and floor; its fit uses the distance to that thin shell, and
+it is never carried by the hand (carry=False). Below, "cube" stands for any Shape.
+
 Only 2-3 faces of the cube are seen, so the tracked points (post_process.py / scene_process.py) cover those faces
 only. CubeTracker turns them into a fixed set of points spread evenly over the whole cube (cube_template), posed by:
   1. first fit (the first init_s seconds): the cube stands upright and still, so its pose is 4 numbers (centre x, y,
@@ -25,14 +29,19 @@ only. CubeTracker turns them into a fixed set of points spread evenly over the w
          where the frozen pose puts them), the grasp offset T_hand_cube = inv(T_world_hand) T_world_cube is kept up to
          date (not after: the hand lifting the cube must not be absorbed into the offset); it stays usable for
          grasp_s after the hand was last near (a carry takes the hand away from the resting spot)
-       - a frozen cube only unfreezes from the points while the hand is near, was near within grasp_s, or is not
-         tracked: points creeping while the hand is elsewhere do not move it. A point fit more than relocate_m away
-         unfreezes it anyway (carried while hidden, seen again where it was put down)
+       - a frozen cube only unfreezes from the points once fewer than min_inlier_frac of the observed points are
+         still at the resting pose, and then only while the hand is near, was near within grasp_s, or is not
+         tracked, or when most observed points (min_inlier_frac) agree on the new fit (carried while hidden, or set
+         down where the carried pose had drifted): a minority of tracks smeared onto a passing hand never moves it
        - a frozen cube also unfreezes when the points say it left (fewer than min_inlier_frac of the observed points
          still where the frozen pose puts them) and the hand-carried pose T_world_hand T_hand_cube is more than move_m
          away, for move_s: the carry is followed even when the tracks smear over the hand
        - moving: a good point fit refreshes the grasp offset; without one the cube is CARRIED. The grasp ends when
-         the tracked hand is no longer near the cube (released).
+         the tracked hand is no longer near the cube, or when most of the cube is visible again (a held cube is
+         mostly hidden by the hand) and none of its points are where the hand would hold it: released, it stays
+         where it was last (the hand is always near its own carried pose, so nearness alone never ends a carry)
+  5. no jumps: a point fit moves the pose away from the expected one (the hand-carried pose, or the last one) at
+     most max_fix_m_s and max_fix_deg_s, so a noisy fit from a few points or a late correction is a short glide
 
 Causal (each frame uses only the past), so the same class can run live on a robot and give what the dataset has.
 """
@@ -40,13 +49,14 @@ import warnings
 
 import numpy as np
 from scipy.optimize import least_squares
+from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation
 
 from aina.config import COMPLETE
 from aina.geometry import inv
 
 NONE, FROZEN, MOVING, HELD, CARRIED = 0, 1, 2, 3, 4
 STATE_NAMES = {NONE: "none", FROZEN: "frozen", MOVING: "moving", HELD: "held", CARRIED: "carried"}
-_YAW_STARTS = np.radians([0, 15, 30, 45, 60, 75])   # a cube repeats every 90 deg
 
 
 def farthest_point_sample(P, n):
@@ -75,19 +85,86 @@ def cube_template(n, edge, dense=24):
     return farthest_point_sample(np.concatenate(faces), n)
 
 
+def open_box_surface(h, t, step=0.004):
+    """Dense points (M,3) and their outward normals (M,3) on an open box (no lid) of half size h (3,) and wall/floor
+    thickness t, centred at the origin: outer walls, rim, inner walls and the floor's top; not its underside, which
+    stands on the table."""
+    def rect(c, u, v, a, b, n):                  # rectangle: centre c, axes u, v, half sizes a, b, normal n
+        na, nb = max(1, round(2 * a / step)), max(1, round(2 * b / step))
+        A, B = np.meshgrid((np.arange(na) + 0.5) / na * 2 * a - a, (np.arange(nb) + 0.5) / nb * 2 * b - b,
+                           indexing="ij")
+        P = np.asarray(c, float) + A.reshape(-1, 1) * u + B.reshape(-1, 1) * v
+        return P, np.broadcast_to(n, P.shape)
+    hx, hy, hz = h
+    X, Y, Z = np.eye(3)
+    parts = [rect([0, 0, -hz + t], X, Y, hx - t, hy - t, Z)]                                       # floor
+    for s in (-1, 1):
+        parts += [rect([s * hx, 0, 0], Y, Z, hy, hz, s * X), rect([0, s * hy, 0], X, Z, hx, hz, s * Y),  # outer walls
+                  rect([s * (hx - t), 0, t / 2], Y, Z, hy - t, hz - t / 2, -s * X),                    # inner walls
+                  rect([0, s * (hy - t), t / 2], X, Z, hx - t, hz - t / 2, -s * Y),
+                  rect([s * (hx - t / 2), 0, hz], X, Y, t / 2, hy, Z),                                 # rim
+                  rect([0, s * (hy - t / 2), hz], X, Y, hx - t, t / 2, Z)]
+    return np.concatenate([p for p, _ in parts]), np.concatenate([n for _, n in parts])
+
+
+def open_box_template(n, h, t):
+    """(n,3) points evenly over an open box (open_box_surface). The order is fixed (it is the dataset's slot order)."""
+    return farthest_point_sample(open_box_surface(h, t)[0], n)
+
+
 def box_sdf(P, h):
-    """Signed distance of points P (n,3) in the cube frame to a cube of half edge h (negative inside)."""
+    """Signed distance of points P (n,3) in the box frame to a box of half size h (scalar or (3,), negative inside)."""
     q = np.abs(P) - h
     return np.linalg.norm(np.maximum(q, 0), axis=1) + np.minimum(q.max(1), 0)
 
 
 def box_normals(P, h):
-    """Outward normal of the face closest to each point P (n,3), cube frame."""
+    """Outward normal of the face closest to each point P (n,3), box frame."""
     q = np.abs(P) - h
     ax = np.argmax(q, 1)
     N = np.zeros_like(P)
     N[np.arange(len(P)), ax] = np.sign(P[np.arange(len(P)), ax])
     return N
+
+
+class Shape:
+    """An upright object CubeTracker completes, in its own frame (centred, z up): a solid box (wall None, e.g. the
+    cube) or an open box without a lid whose walls and floor are wall thick (the tray). size: outer (x, y, z) in m.
+    carry: the hand may pick it up (False: the hand never carries it, e.g. the tray)."""
+
+    def __init__(self, size, wall=None, carry=True):
+        self.size, self.wall, self.carry = tuple(float(s) for s in size), wall, carry
+        self.h = np.asarray(self.size) / 2
+        self.period = np.radians(90 if self.size[0] == self.size[1] else 180)   # yaw after which it looks the same
+        self.yaw_starts = np.arange(0, self.period - 1e-9, np.radians(15))
+        if wall is not None:                     # the hollow: inside the walls, from the floor's top to above the rim
+            lo, hi = -self.h[2] + wall, 2 * self.h[2]
+            self.hollow_c = np.array([0, 0, (lo + hi) / 2])
+            self.hollow_h = np.r_[self.h[:2] - wall, (hi - lo) / 2]
+            S, self.surf_n = open_box_surface(self.h, wall)
+            self.surf = cKDTree(S)
+
+    def template(self, n):
+        if self.wall is not None:
+            return open_box_template(n, self.h, self.wall)
+        if len(set(self.size)) != 1:
+            raise ValueError(f"solid shapes must be cubes, got size {self.size}")
+        return cube_template(n, self.size[0])
+
+    def sdf(self, P):
+        """Signed distance of points P (n,3), object frame, to the object's surface (negative inside the material)."""
+        d = box_sdf(P, self.h)
+        if self.wall is None:
+            return d
+        return np.maximum(d, -box_sdf(P - self.hollow_c, self.hollow_h))
+
+    def normals(self, P):
+        """Outward surface normal nearest each point P (n,3), object frame. Open box: the normal of the nearest
+        surface point without the underside (walls are thinner than the depth noise, so the sign of the distance
+        would flip between the inner and outer face)."""
+        if self.wall is None:
+            return box_normals(P, self.h)
+        return self.surf_n[self.surf.query(P)[1]]
 
 
 def upright_pose(x, y, z, yaw):
@@ -98,17 +175,37 @@ def upright_pose(x, y, z, yaw):
     return T
 
 
+def canonical_yaw(T, period, ref=None):
+    """The same upright pose T with its yaw turned by a multiple of the shape's symmetry period: closest to the yaw of
+    pose ref, or without ref into [-period/2, period/2). The shape looks the same, but the template points (dataset
+    slots) then keep their side: from frame to frame during the first fit, and the same side in every episode."""
+    yaw = np.arctan2(T[1, 0], T[0, 0])
+    target = 0.0 if ref is None else np.arctan2(ref[1, 0], ref[0, 0])
+    yaw -= period * np.round((yaw - target) / period)
+    return upright_pose(*T[:3, 3], yaw)
+
+
+def step_toward(T0, T1, max_m, max_rad):
+    """Pose T1, or as far from T0 towards it as max_m of translation and max_rad of rotation allow."""
+    d = T1[:3, 3] - T0[:3, 3]
+    rv = Rotation.from_matrix(T0[:3, :3].T @ T1[:3, :3]).as_rotvec()
+    T = np.eye(4)
+    T[:3, 3] = T0[:3, 3] + d * min(1.0, max_m / max(np.linalg.norm(d), 1e-12))
+    T[:3, :3] = T0[:3, :3] @ Rotation.from_rotvec(rv * min(1.0, max_rad / max(np.linalg.norm(rv), 1e-12))).as_matrix()
+    return T
+
+
 def to_cube(T, P):
     """World points P (n,3) into the frame of pose T_world_cube."""
     return (P - T[:3, 3]) @ T[:3, :3]
 
 
-def fit_upright(P, edge, viewer=None, f_scale=0.004):
-    """Pose T_world_cube (4,4) of an upright cube from points P (n,3) on its visible faces, and the robust rms (m).
+def fit_upright(P, shape, viewer=None, f_scale=0.004):
+    """Pose T_world_cube (4,4) of an upright Shape from points P (n,3) on its visible faces, and the robust rms (m).
     viewer: (3,) or (n,3) camera position(s) the points were seen from (None: no visibility check); used to start
     the centre behind the points and to reject fits with the points on faces turned away from the camera."""
-    h = edge / 2
-    z0 = np.percentile(P[:, 2], 95) - h           # the top face is the highest one seen
+    h = min(shape.h[:2])
+    z0 = np.percentile(P[:, 2], 95) - shape.h[2]   # the top face (or rim) is the highest one seen
     c = np.median(P[:, :2], 0)
     away = np.zeros(2)
     if viewer is not None:
@@ -117,14 +214,14 @@ def fit_upright(P, edge, viewer=None, f_scale=0.004):
         away = d / max(np.linalg.norm(d), 1e-9)
     best = None
     for shift in ((0.0, 0.5, 1.0) if viewer is not None else (0.0,)):
-        for yaw0 in _YAW_STARTS:
+        for yaw0 in shape.yaw_starts:
             x0 = np.r_[c + shift * h * away, z0, yaw0]
-            r = least_squares(lambda p: box_sdf(to_cube(upright_pose(*p), P), h), x0, loss="soft_l1",
+            r = least_squares(lambda p: shape.sdf(to_cube(upright_pose(*p), P)), x0, loss="soft_l1",
                               f_scale=f_scale)
             T = upright_pose(*r.x)
             if viewer is not None:   # the points must lie on faces that face the camera
                 Pc = to_cube(T, P)
-                facing = np.einsum("ij,ij->i", box_normals(Pc, h), to_cube(T, V) - Pc) > 0
+                facing = np.einsum("ij,ij->i", shape.normals(Pc), to_cube(T, V) - Pc) > 0
                 if facing.mean() < 0.7:
                     continue
             if best is None or r.cost < best[1]:
@@ -132,7 +229,7 @@ def fit_upright(P, edge, viewer=None, f_scale=0.004):
     if best is None:
         return None, np.inf
     T = best[0]
-    return T, float(np.sqrt(np.mean(box_sdf(to_cube(T, P), h) ** 2)))
+    return T, float(np.sqrt(np.mean(shape.sdf(to_cube(T, P)) ** 2)))
 
 
 def kabsch(A, B):
@@ -169,7 +266,8 @@ def ransac_rigid(A, B, thr, rng, iters=64):
 
 
 class CubeTracker:
-    """Online pose of one cube from its tracked points, frame by frame.
+    """Online pose of one cube (or any Shape: shape=Shape(...) instead of an edge length) from its tracked points,
+    frame by frame.
 
         trk = CubeTracker(edge=0.057, n_template=200, fps=30)
         for P in frames:               # P (n,3): this cube's tracked points, same order every frame, NaN = unseen
@@ -181,9 +279,11 @@ class CubeTracker:
     """
 
     def __init__(self, edge, n_template, fps, params=None, seed=0):
-        self.edge, self.p = edge, dict(COMPLETE, **(params or {}))
-        self.template = cube_template(n_template, edge)
-        self.corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * edge / 2
+        self.shape = edge if isinstance(edge, Shape) else Shape((edge,) * 3)
+        self.p = dict(COMPLETE, **(params or {}))
+        self.template = self.shape.template(n_template)
+        self.corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * self.shape.h
+        self.fps = fps
         frames = lambda s: max(1, int(round(s * fps)))
         self.n_init, self.n_move, self.n_move_hand, self.n_still, self.n_grasp = (
             frames(self.p[k]) for k in ("init_s", "move_s", "move_hand_s", "still_s", "grasp_s"))
@@ -216,13 +316,14 @@ class CubeTracker:
         V = None
         if all(v is not None for v in self.vhist):
             V = np.mean(np.stack(self.vhist), 0)[ok]
-        T, rms = fit_upright(Pm[ok], self.edge, V)
+        T, rms = fit_upright(Pm[ok], self.shape, V)
         if T is None:
             return
+        T = canonical_yaw(T, self.shape.period, self.T)   # refined each frame: no flip to an equivalent yaw
         self.T, self.state = T, FROZEN
-        self.floor_z = T[2, 3] - self.edge / 2          # upright on the table: its bottom face is the table
+        self.floor_z = T[2, 3] - self.shape.h[2]        # upright on the table: its bottom face is the table
         member = np.zeros(len(P), bool)
-        sdf = box_sdf(to_cube(T, Pm[ok]), self.edge / 2)
+        sdf = self.shape.sdf(to_cube(T, Pm[ok]))
         member[ok] = np.abs(sdf) < self.p["member_m"]
         self.fit_rms = float(np.sqrt(np.mean(sdf[np.abs(sdf) < self.p["member_m"]] ** 2))) if member.any() else np.nan
         self.member = member
@@ -267,6 +368,13 @@ class CubeTracker:
             def near(T):                               # None = hand not tracked
                 return None if tips is None else bool(np.linalg.norm(tips - T[:3, 3], axis=1).min() < self.p["near_m"])
 
+            def share_at(T):                           # share of the observed points where pose T puts them
+                if n_ok < self.p["min_points"]:
+                    return None                        # too few seen to tell
+                res = np.linalg.norm(self.cube_xyz[ok] @ T[:3, :3].T + T[:3, 3] - P[ok], axis=1)
+                return float(np.mean(res < self.p["inlier_m"]))
+
+            fix_m, fix_rad = self.p["max_fix_m_s"] / self.fps, np.radians(self.p["max_fix_deg_s"]) / self.fps
             if self.state == FROZEN:
                 nr = near(self.T)
                 self.grasp_age = 0 if nr else self.grasp_age + 1
@@ -274,24 +382,37 @@ class CubeTracker:
                     self.grasp, T_h = None, None
                 engaged = nr is not False or self.grasp is not None
                 d_c = self.disp(T_c, self.T) if T_c is not None else 0.0
-                pt_move = d_c > self.p["move_m"] and (engaged or d_c > self.p["relocate_m"])
-                stay = None                            # share of the observed points still at the frozen pose
-                if n_ok >= self.p["min_points"]:
-                    res = np.linalg.norm(self.cube_xyz[ok] @ self.T[:3, :3].T + self.T[:3, 3] - P[ok], axis=1)
-                    stay = float(np.mean(res < self.p["inlier_m"]))
+                stay = share_at(self.T)                # share of the observed points still at the frozen pose
+                # a fit elsewhere only counts once the points have left the resting spot (tracks smeared onto a
+                # passing hand can agree on a pose there while most points still see the cube at rest)
+                left = stay is None or stay < self.p["min_inlier_frac"]
+                # with the hand gone, only a fit most observed points agree on moves it: the cube was carried unseen
+                # and is visible again, or it was set down where the carried pose had drifted. A minority (tracks
+                # smeared onto a passing or departing hand) does not, however far away its fit is
+                strong = T_c is not None and n_inl >= max(self.p["min_points"], self.p["min_inlier_frac"] * n_ok)
+                pt_move = d_c > self.p["move_m"] and left and (engaged or strong)
                 gone = (T_h is not None and stay is not None and stay < self.p["min_inlier_frac"]
                         and self.disp(T_h, self.T) > self.p["move_m"])   # points left, the hand moved off with it
                 self.move_count = self.move_count + 1 if pt_move or gone else 0
                 at_rest = stay is not None and stay >= self.p["min_inlier_frac"]
-                if self.move_count == 0 and hand is not None and nr and at_rest:   # hand on the resting cube
+                if (self.move_count == 0 and hand is not None and nr and at_rest   # hand on the resting cube
+                        and self.shape.carry):
                     self.grasp = inv(hand) @ self.T
                 hand_on = nr is True or (self.grasp is not None and self.grasp_age <= self.n_grasp)
                 if self.move_count >= (self.n_move_hand if hand_on else self.n_move):
-                    T_new, st = (T_c, MOVING) if pt_move else (T_h, CARRIED)
+                    T_new, st = (step_toward(self.T, T_c, fix_m, fix_rad), MOVING) if pt_move else (T_h, CARRIED)
                     self.T, self.state, self.anchor, self.still_count = T_new, st, T_new, 0
             else:
-                if T_c is not None:
-                    self.T, self.state = T_c, MOVING
+                # released while the carried pose still follows the hand: most of the cube is visible again (a held
+                # cube is mostly hidden by the hand), none of its points where the hand would hold it, and no fit puts
+                # it there (the hand is always "near" its own carried pose, so that never ends the carry)
+                seen_again = n_ok >= max(self.p["min_inliers_many"], self.p["min_inlier_frac"] * self.member.sum())
+                if (T_h is not None and seen_again and share_at(T_h) < self.p["min_inlier_frac_many"]
+                        and (T_c is None or self.disp(T_c, T_h) > self.p["move_m"])):
+                    self.grasp, T_h = None, None       # it stays where it was last
+                pred = T_h if T_h is not None else self.T   # where the cube is expected without new points
+                if T_c is not None:                    # the points correct it, at a bounded rate (no jumps)
+                    self.T, self.state = step_toward(pred, T_c, fix_m, fix_rad), MOVING
                 elif T_h is not None:
                     self.T, self.state = T_h, CARRIED
                 else:
@@ -299,8 +420,9 @@ class CubeTracker:
                 nr = near(self.T)
                 if nr is False:
                     self.grasp = None                  # released
-                elif T_c is not None and hand is not None and self.grasp is not None:
-                    self.grasp = inv(hand) @ T_c  # follow the grip as the points see it
+                elif T_c is not None and hand is not None and (self.grasp is not None or (nr and self.shape.carry)):
+                    self.grasp = inv(hand) @ self.T    # follow the grip as the points see it (or take it now: the
+                                                       # hand is at a cube that moves, e.g. it unfroze without one)
                 if self.state != HELD and self.disp(self.T, self.anchor) >= self.p["still_m"]:
                     self.anchor, self.still_count = self.T, 0
                 elif not (self.grasp is not None and nr):   # still (or unseen), and not in the hand

@@ -37,7 +37,7 @@ Output, in --out-dir/<demo>/ (default output/scene/<demo>/), NaN = missing:
   <demo>_<cam>_rgb.mp4 / _overlay.mp4 / _depth.mp4   per camera, frame t = row t (overlay: tracked points of that
                      camera + the fused hands reprojected; depth: raw sensor depth, turbo, red = near)
   <demo>_<cam>_seg.jpg   first frame with the boxes and masks
-  <demo>_complete.npz / .png   the cube completed to points on all 6 faces (complete.py; schema there)
+  <demo>_complete.npz / .png   cube and tray completed to points on their whole surface (complete.py; schema there)
 """
 import argparse
 import json
@@ -380,7 +380,7 @@ def main():
         **extra,
     )
     print(f"  wrote {npz_path} ({os.path.getsize(npz_path) / 1e6:.1f} MB)")
-    complete_folder(out_dir)   # the cube completed to all 6 faces: <demo>_complete.npz / .png
+    complete_folder(out_dir)   # cube and tray completed to their whole surface: <demo>_complete.npz / .png
 
     # summary
     stats = {"recording": stem, "frames": T, "cameras": cam_ids, "objects": {}, "hands": {}}
