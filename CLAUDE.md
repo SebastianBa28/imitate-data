@@ -7,8 +7,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Imitation-learning data pipeline: record demonstrations with Meta Project Aria Gen2 glasses, turn each
 `.vrs` into 3D object-point and hand trajectories (AINA recipe, arXiv 2511.16661), then pack all
 recordings into a LeRobot dataset on the Hugging Face Hub. A second pipeline (`scene_*.py`) does the same for
-in-scene demos from fixed RGB-D cameras (two OAKs; earlier demos D435 + OAK, recorded with `record_cams.py` from the
-robot-side code, old repo `imitate_aria` branch `in-scene`), fused into a ChArUco-calibrated table frame. All code is
+in-scene demos from fixed RGB-D cameras (two OAKs, recorded with `record_cams.py`; earlier demos D435 + OAK at
+1080p, recorded with the old repo's `imitate_aria` branch `in-scene` recorder), fused into a ChArUco-calibrated table
+frame. Since 2026-12-07 the OAKs run in the full-sensor 4:3 mode at 1344x1008 (bigger field of view); the calibration
+for it, `raw_data/calib/cams_dec08_1/` (`cams_dec07` is outdated: `oak_1` moved), comes from the old repo's
+`packages/calibrate/` (branch `debug`, still captures; per-camera lens position + `focal_scale` in the file, `oak_1`
+refocused to 116),
+and `record_cams.py` must record in that same mode or `scene_process.py` refuses the demo (size/K check). All code is
 in `packages/data/`. Training lives in the separate repo `imitate-il`; robot deployment is still in the old
 `imitate_aria` repo (to be split out). The contract with both is the LeRobot dataset on the Hub and the recording
 folder format.
@@ -29,6 +34,7 @@ uv run python packages/data/post_process.py --vrs ... --stop 60                 
 uv run python packages/data/post_process.py --vrs ... --append-to [DIR] [--keep-output]  # also append to datasets/imitate-aria, delete output folder
 uv run python packages/data/log.py --overwrite | --append FOLDER... | --push [--public]  # build / append / upload (Hub: SebastianBa28/imitate-aria)
 # in-scene (raw_data/scene/<demo>/, one folder per recording):
+uv run python packages/data/record_cams.py --name rubiks_insc --calib raw_data/calib/cams_dec08_1 [--cams oak_1] [--preview]  # ENTER stops
 uv run python packages/data/scene_pack.py raw_data/scene/* [--delete-frames]     # JPEG/PNG -> color.mp4 + lossless FFV1 depth.mkv
 uv run python packages/data/scene_calib.py --make-board   # printable ChArUco board (PNG+PDF) into packages/data/assets/
 uv run python packages/data/scene_calib.py raw_data/scene/calib_nov30 [--square-mm 36]   # ChArUco clip -> cam_world_calib.json (T_world_cam, depth correction)
@@ -40,7 +46,7 @@ uv run python packages/data/log.py --overwrite --input output/scene --repo-id Se
 # Aria -> in-scene reference demo's table frame (AINA domain alignment), then a separate aligned dataset:
 uv run python packages/data/align.py output/wild/* output/rubiks_nov30* [--ref output/scene/<demo>] [--rotation pointing|kabsch2d|aina]
 uv run python packages/data/log.py --overwrite --input output/wild output/scene --robot-frame --trim   # (or --align: table frame)
-# batch QA (latest: logs/batch_ziad_dec07/; edit SRC/ROOT paths in run_batch.sh first): post-process each VRS,
+# batch QA (latest: logs/batch_ziad_dec07/; edit SRC/ROOT/BAK paths in run_batch.sh first; ROOT still points into ../imitate_aria/datasets): post-process each VRS,
 # one health row per npz, append the healthy ones (log.py --append ... --root DIR), never pushes
 bash logs/batch_ziad_dec07/run_batch.sh
 uv run python logs/batch_ziad_dec07/health.py output/<stem>/<stem>_aina.npz [--full]
@@ -83,7 +89,7 @@ with the aligned sensor depth (no FoundationStereo), `N_POINTS[k] // n_cams` poi
 hands triangulated across cameras or single view (metric shape + depth). Writes the Aria npz keys (plus per-camera
 fields: `point_cam`, `T_world_cam`, `hand_uv` (C,T,...), `videos` JSON) to `output/scene/<demo>/`, so `dataset_io.py`
 works unchanged. Scene episodes go into the Aria dataset (one camera, see Domain alignment) or a separate one. `scene_handeye.py` solves
-`T_base_world` (robot base <- table) from hand-eye sessions (`record_handeye.py`: AprilTag on the flange, `poses.json`
+`T_base_world` (robot base <- table) from hand-eye sessions (`record_handeye.py`, robot side, old repo branch `in-scene`, like `record_cams.py`: AprilTag on the flange, `poses.json`
 with the ROS EE pose per still pose): loop `T_base_ee @ T_ee_tag = T_base_world @ T_world_cam @ T_cam_tag`,
 `cv2.calibrateRobotWorldHandEye` init, then tag-corner reprojection least squares over all cameras; writes
 `T_base_world` + a `handeye` block into `world_base_calib.json` next to the clip's `cam_world_calib.json` (written by
@@ -91,7 +97,8 @@ with the ROS EE pose per still pose): loop `T_base_ee @ T_ee_tag = T_base_world 
 `load_calib` refuses the old `world_base_calib.json` until `scene_handeye.py` runs again (`load_calib(..., with_base=False)`
 reads the camera part only). Clips from before the split have one `calib.json` with both, still read when
 `cam_world_calib.json` is absent (`aina/scene_io.py`: `calib_file`, `load_calib`). The npz stays in the table frame; `log.py --robot-frame` applies `T_base_world`.
-`docs/calibration.tex` explains frames, data flow and equations.
+Git tracks only `raw_data/calib/*/*.json` and `output/scene/<demo>/` minus videos (`.gitignore` exceptions); the npz
+stores `calib_file` as an absolute path.
 
 **Domain alignment (`align.py`, AINA Sec. III-B3):** one rigid transform per Aria recording into the in-scene
 reference demo's table frame: yaw about z from the right hand at the start, translation = reference object-point

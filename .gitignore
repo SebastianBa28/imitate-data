@@ -44,9 +44,20 @@ third_party/
 datasets/
 
 
-# raw recordings (Aria .vrs in raw_data/wild, in-scene camera folders in raw_data/scene), calibration results
-# included: never tracked
-raw_data/
+# raw recordings (Aria .vrs in raw_data/wild, in-scene camera folders in raw_data/scene): never tracked.
+# Exception: the calibration results (raw_data/calib/<clip>/*.json: cam_world_calib, world_base_calib, session),
+# small and needed to put in-scene demos and the dataset in the table / robot frame
+raw_data/*
+!raw_data/calib/
+raw_data/calib/*/*
+!raw_data/calib/*/*.json
+
+# processed in-scene demos (output/scene/<demo>/): the npz, stats and segmentation image are tracked (the
+# in-scene reference demo for align.py), the videos are not (*.mp4 above). Everything else in output/ is not.
+!output/
+output/*
+!output/scene/
+!output/scene/**/*.npz
 
 # latex description
 docs/

@@ -104,8 +104,28 @@ only, not policy inputs).
 ## In-scene demos (fixed RGB-D cameras)
 
 The same AINA processing for demos recorded with the fixed cameras at the robot (D435 front-left, OAK overhead),
-fused into one **table frame** with a ChArUco calibration. Recording uses `record_cams.py` from the
-robot-side code (old repo `imitate_aria`, branch `in-scene`, pixi env); processing is here (uv env).
+fused into one **table frame** with a ChArUco calibration. Recording and processing are both here (uv env).
+
+**Since 2026-12-07** the station's two OAK-D Pros run in the full-sensor 4:3 mode (1352x1012 binned, resized to
+1344x1008: ~63 x 50 deg instead of the 16:9 1080p mode's ~63 x 38 deg). The current calibration,
+`raw_data/calib/cams_dec08_1/` (`cam_world_calib.json` + `world_base_calib.json`, tracked in git), was made from still
+captures with `packages/calibrate/` in the old repo (`imitate_aria`, branch `debug`; copied from
+`packages/deploy/config/`). Since then `oak_1` is refocused (lens 116 instead of the factory 130, K scaled by
+`focal_scale` 0.98502); the calibration file records each camera's lens position. `cams_dec07` is outdated: `oak_1`
+had moved by ~4 deg since. Record demos with `packages/data/record_cams.py`, which uses the same camera mode, opens
+each camera at its calibrated lens position and checks the cameras against the calibration before recording:
+
+```bash
+uv run python packages/data/record_cams.py --name rubiks_insc --calib raw_data/calib/cams_dec08_1 [--cams oak_1] [--preview]   # ENTER stops
+uv run python packages/data/scene_process.py raw_data/scene/rubiks_insc_dec8   # finds the calibration via session.json
+```
+
+The in-scene reference demo for this setup is `output/scene/rubiks_insc_dec8/` (`oak_1` only; npz, stats and
+segmentation image tracked in git, videos not). Check a camera has not moved before recording: compare a live frame with
+the calibration's still captures (`p*_<cam>.jpg` in the old repo's `raw_data/calib/<clip>/`).
+
+The steps below are the earlier video-clip calibration (`scene_calib.py`, 1080p mode, `record_cams.py` from the old
+repo's `in-scene` branch, which records 1920x1080: its demos do not match the current calibration).
 
 **In the lab, every session:**
 
