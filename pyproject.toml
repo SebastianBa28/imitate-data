@@ -36,6 +36,8 @@ dependencies = [
     # detector). Its pinned requirements are replaced by [[tool.uv.dependency-metadata]] below.
     "wilor-mini @ git+https://github.com/warmshao/WiLoR-mini@ebec42f94c389070cdd7dda6fd1bf0b4a659c960",
     "smplx==0.1.28",
+    # in-scene recording (packages/data/record_cams.py): the station's OAK-D Pros, depthai 2.x API, same pin as deploy
+    "depthai==2.32.0.0",
 ]
 
 [tool.uv]

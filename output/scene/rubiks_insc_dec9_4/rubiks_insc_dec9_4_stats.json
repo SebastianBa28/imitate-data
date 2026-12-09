@@ -1,0 +1,37 @@
+{
+ "recording": "rubiks_insc_dec9_4",
+ "frames": 112,
+ "cameras": [
+  "oak_1"
+ ],
+ "objects": {
+  "rubiks cube": {
+   "oak_1": {
+    "points": 200,
+    "vis_pct": 98.5,
+    "3d_given_vis_pct": 99.6
+   }
+  },
+  "cardboard box": {
+   "oak_1": {
+    "points": 300,
+    "vis_pct": 94.1,
+    "3d_given_vis_pct": 97.8
+   }
+  }
+ },
+ "hands": {
+  "left": {
+   "tracked_pct": 14.3,
+   "triangulated_pct": 0.0,
+   "single_view_pct": 14.3,
+   "detected_oak_1_pct": 14.3
+  },
+  "right": {
+   "tracked_pct": 39.3,
+   "triangulated_pct": 0.0,
+   "single_view_pct": 39.3,
+   "detected_oak_1_pct": 39.3
+  }
+ }
+}
