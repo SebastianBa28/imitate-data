@@ -149,15 +149,20 @@ def kabsch(A, B):
 def ransac_rigid(A, B, thr, rng, iters=64):
     """Robust T with B ~ T A from correspondences A, B (n,3). Returns (T, inlier mask)."""
     n = len(A)
-    best = np.zeros(n, bool)
-    for _ in range(iters):
-        s = rng.choice(n, 3, replace=False)
-        if np.linalg.norm(np.cross(A[s[1]] - A[s[0]], A[s[2]] - A[s[0]])) < 1e-5:   # (near) collinear sample
-            continue
-        T = kabsch(A[s], B[s])
-        inl = np.linalg.norm(A @ T[:3, :3].T + T[:3, 3] - B, axis=1) < thr
-        if inl.sum() > best.sum():
-            best = inl
+    S = np.array([rng.choice(n, 3, replace=False) for _ in range(iters)])   # (iters,3) minimal samples
+    a, b = A[S], B[S]                                                       # (iters,3,3)
+    ok = np.linalg.norm(np.cross(a[:, 1] - a[:, 0], a[:, 2] - a[:, 0]), axis=1) >= 1e-5   # not (near) collinear
+    ca, cb = a.mean(1, keepdims=True), b.mean(1, keepdims=True)
+    U, _, Vt = np.linalg.svd(np.swapaxes(a - ca, 1, 2) @ (b - cb))          # all hypotheses at once (as kabsch)
+    V, Ut = np.swapaxes(Vt, 1, 2), np.swapaxes(U, 1, 2)
+    D = np.zeros((iters, 3, 3))
+    D[:, 0, 0] = D[:, 1, 1] = 1
+    D[:, 2, 2] = np.sign(np.linalg.det(V @ Ut))
+    R = V @ D @ Ut
+    t = cb[:, 0] - np.einsum("kij,kj->ki", R, ca[:, 0])
+    inl = np.linalg.norm(np.einsum("nj,kij->kni", A, R) + t[:, None] - B, axis=2) < thr   # (iters,n)
+    cnt = np.where(ok, inl.sum(1), 0)
+    best = inl[int(np.argmax(cnt))] if cnt.max() > 0 else np.zeros(n, bool)   # first best, as the loop it replaced
     if best.sum() < 3:
         return None, best
     for _ in range(2):       # refit on the inliers

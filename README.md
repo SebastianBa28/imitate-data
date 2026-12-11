@@ -97,6 +97,40 @@ held), points seen / agreeing and the fingertip distance, and the observed vs co
 `complete.py --set move_m=0.02`. `log.py --complete` puts the completed points into the cube's dataset slots
 (slot *i* is always the same spot on the cube; valid from the first fit on).
 
+### Keyframes for a scripted pick-and-place
+
+Instead of a learned policy, `keyframes.py` takes two offsets from a dataset and the robot does the rest with fixed
+moves: where the right wrist is relative to the cube when it grasps it, and relative to the box when it lets go.
+
+```bash
+uv run python packages/data/keyframes.py RWR-Imitate/Rubiks-Pick-and-Place   # Hub repo id (downloaded to datasets/) or a local folder
+```
+
+For each episode the cube pose comes from `CubeTracker`, the same estimator the robot runs live. The grasp frame is
+the lowest wrist just before the cube is lifted. The release frame is the lowest wrist when the cube comes to rest in
+the box. The box frame is the centre of the box at its rim height. The offsets of all episodes are combined (median /
+mean rotation, outliers left out). A cube looks the same every 90°, so each episode's cube frame is first turned to
+the yaw closest to the hand's heading.
+
+Output in `output/keyframes/`:
+- `keyframes.json`: the offsets and three different numbers about them. **ci95** is how precisely the mean offset is
+  known. **spread** is how far single episodes are from it. **hand_cube_bias** is the fingertip-to-cube offset while
+  the cube is carried. There is also a check of `plan()` against the demos.
+- `keyframes.png`: wrist positions per episode, and the wrist height around both keyframes.
+- `trajectories.json`: per-episode data for an interactive 3D viewer.
+
+The episodes run in parallel (`--jobs`).
+
+`plan()` in `keyframes.py` turns them plus a live cube and box pose into robot targets:
+pre-grasp (`lower_m` above), grasp, lift, carry, pre-place, place and retreat. The robot side (Franka + OrcaHand,
+`T_wrist_ee`, hardcoded hand poses) is sketched at the top of the file.
+
+On RWR-Imitate/Rubiks-Pick-and-Place (Dec 11, 2026), 48 of 52 episodes are usable. The mean grasp offset is known to
+5 mm / 2° (95%), and single episodes are 16 mm / 6° from it (median). The single-episode spread is mostly dataset
+noise, not grasp variation: while the cube is held, the pinch point (thumb, index and middle tip) is +31 mm above the
+cube centre on average, with a 14 mm std between episodes. Averaging removes that noise but not the constant part of
+the bias, so check the grasp height on the robot and correct it with `--grasp-shift-m` (`plan(grasp_shift_m=...)`).
+
 The first run downloads more models: SAM 2.1-L (`sam2.1_l.pt`, into the folder you run from),
 Grounding DINO (Hugging Face cache) and CoTracker3 (torch hub cache).
 

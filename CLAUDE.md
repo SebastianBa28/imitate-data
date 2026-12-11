@@ -43,6 +43,8 @@ uv run python packages/data/log.py --overwrite --input output/scene --complete .
 # Aria -> in-scene reference demo's table frame (AINA domain alignment), then a separate aligned dataset:
 uv run python packages/data/align.py output/wild/* output/rubiks_nov30* [--ref output/scene/<demo>] [--rotation pointing|kabsch2d|aina]
 uv run python packages/data/log.py --overwrite --input output/wild output/scene --robot-frame --trim   # (or --align: table frame)
+# scripted pick-and-place: grasp / release wrist offsets (cube / box frame) from a dataset, plan() for the robot
+uv run python packages/data/keyframes.py RWR-Imitate/Rubiks-Pick-and-Place [--out output/keyframes] [--lower-m 0.05]
 # batch QA (latest: logs/batch_ziad_dec07/; edit SRC/ROOT paths in run_batch.sh first): post-process each VRS,
 # one health row per npz, append the healthy ones (log.py --append ... --root DIR), never pushes
 bash logs/batch_ziad_dec07/run_batch.sh
@@ -121,6 +123,14 @@ right `T_world_wrist` + fingertips from the npz (robot hand at deploy time): gat
 Tuned on the 54 Hub episodes (dataset points, 10 fps): 53 end within 10 mm of the observed points. Causal on purpose: the same class runs at deploy time (deployment code lives elsewhere).
 Writes `<stem>_complete.npz` (+ `.png` check) next to the npz (never changed); Aria trackers reset on a
 `session_idx` change. `log.py --complete` swaps the cube slots for these points (`settings.json` "complete").
+
+**Keyframes (`keyframes.py`):** scripted alternative to a policy. It reads a log.py dataset (parquet only, no
+lerobot), runs `CubeTracker` per episode, and finds the grasp frame (lowest wrist before the cube rises
+`--lift-detect-m`, cube pose = last FROZEN before that) and the release frame (lowest wrist when the cube comes to its
+final rest). The box frame is the xy bbox centre at the rim (95th pct z), with base axes. `T_cube_wrist` /
+`T_box_wrist` are combined over episodes, with the cube yaw canonicalised mod 90° to the wrist heading. `plan()`
+(numpy only, for the deployment repo) picks among the 4 cube yaws the one closest to the demos' base-frame heading.
+The robot side is sketched in the module docstring. Spread vs. the bootstrap ci95 of the mean is deliberate: the ~15 mm per-episode spread is hand/points registration noise (`hand_cube_bias` from the carry phase shows it), not demo variation. `--grasp-shift-m` / `--place-shift-m` are on-robot corrections. Episodes run in a process pool (`--jobs`).
 
 **Conventions that span files:**
 - Missing data is **NaN** in the npz (never zero/filled). `dataset_io.py` converts NaN → 0 plus a `*_valid`
