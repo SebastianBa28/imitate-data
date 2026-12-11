@@ -46,7 +46,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WIDTH, HEIGHT = 1344, 1008  # deploy/hw/oak.py MAX_W x MAX_H: the calibration size (packages/calibrate/live.py SIZE)
 OAK_IR_MA = 800             # IR dot projector: with it off, depth on the plain table read 4-8 % too far (nov29)
-MXIDS = {"oak": "18443010011AAA0F00", "oak_1": "19443010914B9A2E00"}   # station.yaml cameras.mxid
+MXIDS = {"oak": "1844301041F9AC0F00", "oak_1": "19443010914B9A2E00"}   # station.yaml cameras.mxid
 WARMUP_FRAMES = 90          # ~3 s: auto-exposure and the stereo depth settle (with 30, depth on the plain table was
                             # patchy for ~8 frames and the exposure still moving for ~25: rubiks_insc_dec8)
 MAX_IN_FLIGHT = 60          # frames per camera held for the writer threads (~2 s)
