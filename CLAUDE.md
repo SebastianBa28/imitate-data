@@ -9,14 +9,22 @@ Imitation-learning data pipeline: record demonstrations with Meta Project Aria G
 recordings into a LeRobot dataset on the Hugging Face Hub. A second pipeline (`scene_*.py`) does the same for
 in-scene demos from fixed RGB-D cameras (two OAKs, recorded with `record_cams.py`; earlier demos D435 + OAK at
 1080p, recorded with the old repo's `imitate_aria` branch `in-scene` recorder), fused into a ChArUco-calibrated table
-frame. Since 2026-12-07 the OAKs run in the full-sensor 4:3 mode at 1344x1008 (bigger field of view); the calibration
-for it, `raw_data/calib/cams_dec08_1/` (`cams_dec07` is outdated: `oak_1` moved), comes from the old repo's
-`packages/calibrate/` (branch `debug`, still captures; per-camera lens position + `focal_scale` in the file, `oak_1`
-refocused to 116),
-and `record_cams.py` must record in that same mode or `scene_process.py` refuses the demo (size/K check). All code is
-in `packages/data/`. Training lives in the separate repo `imitate-il`; robot deployment is still in the old
-`imitate_aria` repo (to be split out). The contract with both is the LeRobot dataset on the Hub and the recording
-folder format.
+frame. Since 2026-12-07 the OAKs run in the full-sensor 4:3 mode at 1344x1008 (bigger field of view). The current
+calibration is `raw_data/calib/cams_dec11/` (2026-12-11, hand-eye run `handeye_dec11_1`; `oak` unit
+`1844301041F9AC0F00` since 2026-12-10, both cameras at factory focus (lens 128 / 130, `focal_scale` 1), 7 mm board;
+the cameras moved since `cams_dec10_1`: 36.5 mm / 7.1 deg relative to each other). Older calibrations were deleted in
+both repos. It comes from the old repo's live still-capture tools `packages/calibrate/` (`imitate_aria`
+branch `foundationpose`: `cd packages/deploy && pixi run calib-cams` / `calib-handeye`, focus and serials read from
+its `config/station.yaml`); copy `cam_world_calib.json` + `session.json` from its `raw_data/calib/cams_<date>/` and
+`world_base_calib.json` from `raw_data/calib/handeye_<date>/` into one folder here. This repo's own `scene_calib.py` /
+`scene_handeye.py` are the earlier clip-based tools (no serial or focus in their output); not used for this setup.
+`record_cams.py` pins the OAK serials (`MXIDS`, keep in step with `station.yaml` `cameras.mxid`), opens each camera
+at the calibration's lens position and refuses to record if serial, lens, size or K differ from `--calib`;
+`scene_process.py` refuses a demo whose size/K differ from its calibration. All code is in `packages/data/`.
+Training lives in the separate repo `imitate-il`; robot deployment is still in the old `imitate_aria` repo (to be
+split out). The contract with both is the LeRobot dataset on the Hub and the recording folder format. The deployed
+policies there (Dec 10) were trained on FoundationPose object points, which nothing in this repo produces: object
+points here are still DINO/SAM 2/CoTracker3 tracks lifted with depth.
 
 ## Commands
 
@@ -34,7 +42,7 @@ uv run python packages/data/post_process.py --vrs ... --stop 60                 
 uv run python packages/data/post_process.py --vrs ... --append-to [DIR] [--keep-output]  # also append to datasets/imitate-aria, delete output folder
 uv run python packages/data/log.py --overwrite | --append FOLDER... | --push [--public]  # build / append / upload (Hub: SebastianBa28/imitate-aria)
 # in-scene (raw_data/scene/<demo>/, one folder per recording):
-uv run python packages/data/record_cams.py --name rubiks_insc --calib raw_data/calib/cams_dec08_1 [--cams oak_1] [--preview]  # ENTER stops
+uv run python packages/data/record_cams.py --name rubiks_insc --calib raw_data/calib/cams_dec11 [--cams oak_1] [--preview]  # ENTER stops; only one process may hold the OAKs (stop oak_node / calib tools)
 uv run python packages/data/scene_pack.py raw_data/scene/* [--delete-frames]     # JPEG/PNG -> color.mp4 + lossless FFV1 depth.mkv
 uv run python packages/data/scene_calib.py --make-board   # printable ChArUco board (PNG+PDF) into packages/data/assets/
 uv run python packages/data/scene_calib.py raw_data/scene/calib_nov30 [--square-mm 36]   # ChArUco clip -> cam_world_calib.json (T_world_cam, depth correction)
@@ -130,5 +138,10 @@ without chumpy.
 ## Status notes
 
 Dated in-scene status, known calibration/depth problems and the calibration to-do list live in `STATUS.md`
-(entries describe the state on the date written; check before relying on them). Raw data, calibration clips
-and originals on the USB are listed there.
+(entries describe the state on the date written, mostly nov29–30: its data list and USB paths are outdated).
+As of 2026-12-11: `raw_data/scene/` holds only the `rubiks_insc_dec11*` demos, recorded before the cameras moved
+(`cams_dec10_1`, unprocessed; packed, bundled with `cams_dec10_1` as `scene_dec11.tar` for the cluster);
+`output/scene/rubiks_insc_dec8_1` (`align.py` reference) and `rubiks_insc_dec9_4` are from the old setup and their
+calibrations are gone, so `--robot-frame` and reprocessing fail for them until a new reference demo replaces them.
+Hand-eye check: robot base origin 15.4 mm (`cams_dec10_1`) / 13.7 mm (`cams_dec11`) above the table (14 mm aluminium
+slab, measured 14–15 mm).

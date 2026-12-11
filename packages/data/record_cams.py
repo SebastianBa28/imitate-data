@@ -4,17 +4,17 @@ colour, per camera. Camera only, no robot: in AINA (arXiv 2511.16661) the in-sce
 the robot and anchors the Aria demos in the table / robot frame.
 
 Ported from the old repo (imitate_aria: packages/deploy/tools/record_cams.py, branch in-scene), with the camera mode
-of the station since 2026-12-07 (deploy/hw/oak.py, branch debug) that the calibration (packages/calibrate, e.g.
-raw_data/calib/cams_dec08_1) was made in, so the intrinsics match it:
+of the station since 2026-12-07 (deploy/hw/oak.py) that the calibration (old repo packages/calibrate, branch
+foundationpose, e.g. raw_data/calib/cams_dec11) was made in, so the intrinsics match it:
   colour: the IMX378's 2x2-binned full-sensor mode 1352x1012 (4:3, ~63 x 50 deg; the 16:9 1080p mode used before
           cut it to ~38 deg vertically), resized on the host to 1344x1008, autofocus off and the lens held at the
-          calibration's position for that camera (cam_world_calib.json "lens", e.g. oak_1 refocused to 116 on
-          2026-12-08, K = factory K x "focal_scale"; the factory position without --calib);
+          calibration's position for that camera (cam_world_calib.json "lens"; K = factory K x "focal_scale" when
+          refocused; since 2026-12-10 both cameras at their factory position; the factory position without --calib);
   depth:  the 640x400 mono pair, aligned to colour on the camera at 1344x1008; IR dot projector 800 mA.
 Recording in another mode gives other intrinsics: scene_process.py refuses the demo against that calibration.
 
-    uv run python packages/data/record_cams.py --name rubiks_insc --calib raw_data/calib/cams_dec08_1   # ENTER stops
-    uv run python packages/data/record_cams.py --name rubiks_insc --calib raw_data/calib/cams_dec08_1 --preview
+    uv run python packages/data/record_cams.py --name rubiks_insc --calib raw_data/calib/cams_dec11   # ENTER stops
+    uv run python packages/data/record_cams.py --name rubiks_insc --calib raw_data/calib/cams_dec11 --preview
 
 The cameras must be free: stop oak_node (deploy) first.
 
@@ -281,7 +281,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--name", required=True, help="demo name, e.g. rubiks_insc")
     ap.add_argument("--calib", default=None,
-                    help="calibration clip folder these cameras were calibrated in (e.g. raw_data/calib/cams_dec08_1): each camera "
+                    help="calibration clip folder these cameras were calibrated in (e.g. raw_data/calib/cams_dec11): each camera "
                          "is focused at its calibrated lens position (\"lens\", \"focal_scale\"; else the factory one), checked "
                          "against it (unit, lens, size, K), and the folder is saved as \"calib\" in session.json for "
                          "scene_process.py. Without it: factory focus and K, no check")
